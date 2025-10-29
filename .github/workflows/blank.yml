@@ -1,0 +1,42 @@
+name: “Notify Slack when PR by team member”
+
+on:
+  pull_request:
+    types: [opened]     # when a PR is created
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # (You might need additional permissions depending on your checks)
+    steps:
+      - name: Check if PR author is member of team
+        id: check_team
+        uses: tspascoal/get-user-teams-membership@v3
+        with:
+          username: ${{ github.actor }}
+          organization: my-org-ajeet                    # <--- your org
+          team: ajeet-team                       # <--- your team slug
+          GITHUB_TOKEN: ${{ secrets.PAT_READ_ORG }} # Use a PAT with read:org
+
+      - name: “Skip if user not in team”
+        if: ${{ steps.check_team.outputs.isTeamMember != 'true' }}
+        run: |
+          echo "User ${{ github.actor }} is not a member of the team; skipping notification."
+        # You could make this `exit 0` implicitly by just ending the job here.
+
+      - name: Send Slack notification
+        if: ${{ steps.check_team.outputs.isTeamMember == 'true' }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          payload=$(
+            jq -n \
+              --arg pr_url "${{ github.event.pull_request.html_url }}" \
+              --arg author "${{ github.actor }}" \
+              --arg repo "${{ github.repository }}" \
+              '{text:"New PR opened by team member \($author) in \($repo): \($pr_url)"}'
+          )
+          curl -X POST -H 'Content-type: application/json' \
+               -d "$payload" "$SLACK_WEBHOOK_URL"
